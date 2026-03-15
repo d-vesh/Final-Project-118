@@ -197,6 +197,12 @@ export class HouseGenerator implements FeatureGenerator {
     roof: z.enum(["red", "grey"]).optional(),
     doorCount: z.number().min(1).max(4).optional(),
     windowCount: z.number().min(0).max(20).default(3),
+    color: z
+      .string()
+      .optional()
+      .describe(
+        "Optional hex color code to tint the house tiles (e.g., '0x0000FF' for a blue house).",
+      ), // <-- ADDED COLOR SCHEMA
   });
 
   toolCall = tool(
@@ -327,7 +333,8 @@ export class HouseGenerator implements FeatureGenerator {
         "- x, y: preferred local position (optional, will auto-adjust if overlapping)\n" +
         "- width, height: house dimensions in tiles, min 3 (optional, default 4x4)\n" +
         "- doorCount: number of doors 1-4 (optional, default 1)\n" +
-        "- windowCount: number of windows 0-20 (required)",
+        "- windowCount: number of windows 0-20 (required)\n" +
+        "- color: hex color code to tint the house (optional, use for custom colors like blue, green, etc.)",
     },
   );
 
@@ -336,8 +343,24 @@ export class HouseGenerator implements FeatureGenerator {
     args?: z.infer<typeof HouseGenerator.houseArgsSchema>,
   ): HouseGenerationResult {
     const grid = mapSection.grid;
+    // Create the tints array
+    let tints: number[][] = Array(grid.length)
+      .fill(0)
+      .map(() => Array(grid[0]?.length || 0).fill(-1));
     const points_of_interest = new Map<string, { x: number; y: number }>();
-    console.log(grid);
+
+    // Parse the color string
+    let parsedColor: number | undefined = undefined;
+    if (args?.color) {
+      parsedColor = parseInt(args.color.replace("#", "0x"), 16);
+    }
+
+    // Helper to apply tint to placed tiles
+    const applyTint = (x: number, y: number) => {
+      if (parsedColor !== undefined && !Number.isNaN(parsedColor)) {
+        tints[y][x] = parsedColor;
+      }
+    };
 
     // Use provided dimensions or default to 4x4
     const houseWidth = args?.width ?? DEFAULT_HOUSE_WIDTH;
@@ -384,14 +407,28 @@ export class HouseGenerator implements FeatureGenerator {
     // --- Roofs ---
     let y = houseY;
     grid[y][houseX] = 52 + roofTextureOffset;
+    applyTint(houseX, y);
+
     grid[y].fill(53 + roofTextureOffset, houseX + 1, houseX + houseWidth - 1);
+    for (let i = houseX + 1; i < houseX + houseWidth - 1; i++) applyTint(i, y);
+
     grid[y][houseX + houseWidth - 1] = 54 + roofTextureOffset;
-    if (chimneyX >= 0) grid[y][houseX + chimneyX] = 55 + roofTextureOffset;
+    applyTint(houseX + houseWidth - 1, y);
+
+    if (chimneyX >= 0) {
+      grid[y][houseX + chimneyX] = 55 + roofTextureOffset;
+      applyTint(houseX + chimneyX, y);
+    }
 
     y = houseY + 1;
     grid[y][houseX] = 64 + roofTextureOffset;
+    applyTint(houseX, y);
+
     grid[y].fill(65 + roofTextureOffset, houseX + 1, houseX + houseWidth - 1);
+    for (let i = houseX + 1; i < houseX + houseWidth - 1; i++) applyTint(i, y);
+
     grid[y][houseX + houseWidth - 1] = 66 + roofTextureOffset;
+    applyTint(houseX + houseWidth - 1, y);
 
     // --- Wall + Window Logic ---
     const windowCount = args?.windowCount ?? 0;
@@ -399,7 +436,10 @@ export class HouseGenerator implements FeatureGenerator {
 
     for (y = houseY + 2; y < houseY + houseHeight; y++) {
       grid[y][houseX] = 76 + wallTextureOffset;
+      applyTint(houseX, y);
+
       grid[y][houseX + houseWidth - 1] = 79 + wallTextureOffset;
+      applyTint(houseX + houseWidth - 1, y);
 
       for (let x = houseX + 1; x < houseX + houseWidth - 1; x++) {
         wallTiles.push({ x, y });
@@ -412,6 +452,7 @@ export class HouseGenerator implements FeatureGenerator {
     for (const { x, y } of wallTiles) {
       const isWindow = windowTiles.some((tile) => tile.x === x && tile.y === y);
       grid[y][x] = isWindow ? 88 + wallTextureOffset : 77 + wallTextureOffset;
+      applyTint(x, y);
     }
 
     // --- Door + Awning ---
@@ -427,6 +468,7 @@ export class HouseGenerator implements FeatureGenerator {
 
     shuffledDoors.forEach((doorX, index) => {
       grid[houseY + houseHeight - 1][doorX] = 89 + wallTextureOffset;
+      applyTint(doorX, houseY + houseHeight - 1);
 
       const awningY = houseY + 1;
       if (
@@ -435,6 +477,7 @@ export class HouseGenerator implements FeatureGenerator {
         )
       ) {
         grid[awningY][doorX] = 67 + roofTextureOffset;
+        applyTint(doorX, awningY);
       }
 
       points_of_interest.set(`door${index + 1}`, {
@@ -447,6 +490,7 @@ export class HouseGenerator implements FeatureGenerator {
       name: "House",
       description: `${args?.style ?? "A"} house with a ${isRedRoof ? "red" : "grey"} roof, ${doorCount} door(s), and ${windowCount} window(s)`,
       grid,
+      tints, // Return the tints!
       points_of_interest,
       houseDetails: {
         x: houseX,

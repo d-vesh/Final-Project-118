@@ -26,6 +26,7 @@ export interface completedSection {
   name: string;
   description: string;
   grid: number[][];
+  tints?: number[][];
   points_of_interest: Map<string, mapCoords>;
 }
 

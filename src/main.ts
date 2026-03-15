@@ -19,6 +19,8 @@ import { TilePlacer } from "./phaser/tools/simpleTools/placeTile.ts";
 import { FullUndo } from "./phaser/tools/simpleTools/undo.ts";
 import { boxPlacer } from "./phaser/tools/simpleTools/placeBox.ts";
 import { boxClear } from "./phaser/tools/simpleTools/clear.ts";
+import { TintTool } from "./phaser/tools/featureGenerators/tinttool.ts";
+import { RecolorTool } from "./phaser/tools/featureGenerators/recolorTool.ts";
 
 import {
   FindTileTool,
@@ -55,6 +57,8 @@ const generators = {
   search_tiles: new SearchTilesByNameTool(getScene),
   get_tile_at: new GetTileAtTool(getScene),
   get_map_info: new GetMapInfoTool(getScene),
+  tint: new TintTool(getScene),
+  recolor: new RecolorTool(getScene),
 };
 Object.values(generators).forEach((generator) => {
   if (generator.toolCall) {
@@ -150,6 +154,7 @@ document
           : `No feature tiles to clear in the selected area. Clear anyway?`;
 
       if (confirm(message)) {
+        scene.clearAllOverlays();
         // args of offset are in local space.
         generators.clear.toolCall.invoke({
           x: 0,

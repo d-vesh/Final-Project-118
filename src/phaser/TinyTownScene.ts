@@ -189,9 +189,11 @@ export class TinyTownScene extends Phaser.Scene {
 
   // Flag to track if we need to save TurnStartData (true = next tool call should save turn start state)
   private shouldSaveTurnStart: boolean = true;
+  private overlayCleanupCallbacks: (() => void)[] = [];
 
   // Flag to lock selection changes while model is responding
   private selectionLocked: boolean = false;
+  // Registry for overlay cleanup callbacks (e.g. RecolorTool overlays)
 
   /**
    * Call this at the start of a new turn (when user sends a message).
@@ -208,6 +210,14 @@ export class TinyTownScene extends Phaser.Scene {
   public setSelectionLocked(locked: boolean): void {
     this.selectionLocked = locked;
     console.log(`Selection ${locked ? "locked" : "unlocked"}`);
+  }
+  public registerOverlayCleanup(cb: () => void): void {
+    this.overlayCleanupCallbacks.push(cb);
+  }
+
+  public clearAllOverlays(): void {
+    this.overlayCleanupCallbacks.forEach((cb) => cb());
+    // Don't clear the array — callbacks stay registered for future clears
   }
 
   constructor() {
@@ -1247,6 +1257,30 @@ export class TinyTownScene extends Phaser.Scene {
     return TILE_PRIORITY.GRASS; // 0 - default for unknown tiles
   }
 
+  public applyTintToTileAt(
+    worldX: number,
+    worldY: number,
+    color: number,
+  ): void {
+    for (const info of this.namedLayers.values()) {
+      const b = info.bounds;
+      if (
+        worldX >= b.x &&
+        worldX < b.x + b.width &&
+        worldY >= b.y &&
+        worldY < b.y + b.height
+      ) {
+        const tile = info.layer.getTileAt(worldX - b.x, worldY - b.y);
+        if (tile) {
+          tile.tint = color;
+          return;
+        }
+      }
+    }
+    const tile = this.featureLayer?.getTileAt(worldX, worldY);
+    if (tile) tile.tint = color;
+  }
+
   public renameLayer(oldName: string, newName: string) {
     const info = this.namedLayers.get(oldName);
     if (!info) {
@@ -1645,6 +1679,22 @@ export class TinyTownScene extends Phaser.Scene {
       }
     }
     this.pruneBrokenTrees(changed);
+
+    if (generatedData.tints) {
+      const tintGrid = generatedData.tints;
+      for (let yOffset = 0; yOffset < tintGrid.length; yOffset++) {
+        for (
+          let xOffset = 0;
+          xOffset < (tintGrid[yOffset]?.length ?? 0);
+          xOffset++
+        ) {
+          const color = tintGrid[yOffset][xOffset];
+          if (color !== -1) {
+            this.applyTintToTileAt(startX + xOffset, startY + yOffset, color);
+          }
+        }
+      }
+    }
 
     if (
       this.AUTOLAYER &&
